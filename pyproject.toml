@@ -1,0 +1,26 @@
+[project]
+name = "moodpaws"
+version = "1.0.0"
+description = "MoodPaws - 小狗陪你写心情日记，治愈系心情日记与虚拟小狗互动系统"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+dependencies = [
+    "customtkinter>=5.2.0",
+    "pillow>=10.0.0",
+    "matplotlib>=3.8.0",
+    "pandas>=2.1.0",
+    "reportlab>=4.0.0",
+    "pygame>=2.6.1",
+]
+
+[project.scripts]
+moodpaws = "moodpaws.app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/moodpaws"]
