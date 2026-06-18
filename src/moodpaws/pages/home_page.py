@@ -29,7 +29,8 @@ from ..database import (
 )
 
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+from .. import paths
+_PROJECT_ROOT = paths.bundle_root()
 
 _mood_icon_cache: dict = {}
 _event_icon_cache: dict = {}
@@ -84,13 +85,22 @@ def _get_event_icon(name, size=18):
     return None
 
 
+_home_dog_cache: dict = {}
+
+
 def _load_home_dog(state, size=(165, 165)):
+    """加载首页狗狗图（按 (state, size) 缓存，避免自适应缩放时反复读盘）。"""
+    key = (state, size)
+    if key in _home_dog_cache:
+        return _home_dog_cache[key]
     name = _HOME_DOG_MAP.get(state, "dog_calm")
     path = _PROJECT_ROOT / "assets" / "dogs" / f"{name}.png"
     if path.exists():
         try:
-            return ctk.CTkImage(light_image=Image.open(path),
-                                dark_image=Image.open(path), size=size)
+            img = ctk.CTkImage(light_image=Image.open(path),
+                               dark_image=Image.open(path), size=size)
+            _home_dog_cache[key] = img
+            return img
         except Exception:
             pass
     return None
@@ -152,7 +162,8 @@ class HomePage(ctk.CTkFrame):
         t = self._theme
         left_wrap = ctk.CTkFrame(parent, fg_color="transparent")
         left_wrap.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
-        left_wrap.grid_rowconfigure(1, weight=1)
+        # 小狗卡占据剩余高度（狗狗图自适应填满），时光胶囊用自然高度不再被拉空
+        left_wrap.grid_rowconfigure(0, weight=1)
 
         # 小狗卡
         dog_card = ui.card(left_wrap, t)
@@ -161,9 +172,11 @@ class HomePage(ctk.CTkFrame):
         dog_name = dog.get("dog_name", "Moon")
         state = dog.get("state") or pet_engine.compute_state(dog)
 
+        # 顶部弹性留白：让狗狗内容垂直居中，避免高窗口下出现一大片空
+        ctk.CTkFrame(dog_card, fg_color="transparent").pack(expand=True, fill="both")
         halo = ctk.CTkFrame(dog_card, fg_color=t.accent_light, corner_radius=100,
                             width=180, height=180)
-        halo.pack(pady=(20, 4))
+        halo.pack(pady=(6, 4))
         halo.pack_propagate(False)
         self._halo_home = halo
 
@@ -188,6 +201,11 @@ class HomePage(ctk.CTkFrame):
                                            font=ui.F(t, 11, "bold"),
                                            text_color=t.accent_dark)
         self._label_dog_paw.pack(pady=(2, 16))
+        # 底部弹性留白（与顶部对称），并把狗狗图绑定到卡片尺寸自适应
+        ctk.CTkFrame(dog_card, fg_color="transparent").pack(expand=True, fill="both")
+        self._dog_card = dog_card
+        self._dog_state_key = state
+        dog_card.bind("<Configure>", self._resize_home_dog)
 
         # 时光胶囊卡
         cap = ui.card(left_wrap, t)
@@ -203,6 +221,37 @@ class HomePage(ctk.CTkFrame):
                                            wraplength=230, justify="left", anchor="w")
         self._label_capsule.pack(anchor="w")
         self._fill_capsule()
+
+    def _resize_home_dog(self, _event=None):
+        """让首页狗狗图随卡片大小自适应，填满左侧空间、避免大片留白。"""
+        card = getattr(self, "_dog_card", None)
+        if card is None:
+            return
+        try:
+            w = card.winfo_width()
+            h = card.winfo_height()
+        except Exception:
+            return
+        if w < 2 or h < 2:
+            return
+        try:
+            wlog = card._reverse_widget_scaling(w)
+            hlog = card._reverse_widget_scaling(h)
+        except Exception:
+            wlog, hlog = w, h
+        # 图片占满卡片的同时给名字/状态/积分留出空间，并量化以控制缓存条目
+        size = max(130, min(int(min(wlog - 48, hlog - 110)), 340))
+        size = max(130, round(size / 8) * 8)
+        if getattr(self, "_dog_last_size", None) == size:
+            return
+        self._dog_last_size = size
+        img = _load_home_dog(self._dog_state_key, (size, size))
+        if img is not None:
+            try:
+                self._halo_home.configure(width=size + 18, height=size + 18)
+                self._dog_image_label.configure(image=img)
+            except Exception:
+                pass
 
     def _fill_capsule(self):
         today = date.today()
@@ -266,7 +315,7 @@ class HomePage(ctk.CTkFrame):
         for i, name in enumerate(MOOD_NAMES):
             var = ctk.BooleanVar(value=False)
             self._sub_mood_vars[name] = var
-            chip = ui.Chip(sf, t, name, multi=True, height=32, font_size=10,
+            chip = ui.Chip(sf, t, name, multi=True, height=32, font_size=11,
                            command=lambda n=name: self._toggle_sub_mood(n))
             chip.grid(row=i // 6, column=i % 6, padx=3, pady=3, sticky="ew")
             self._sub_mood_chips[name] = chip
@@ -298,16 +347,20 @@ class HomePage(ctk.CTkFrame):
 
             cf = ctk.CTkFrame(wrap, fg_color="transparent")
             self._event_cat_frames[cat] = cf
-            for c in range(4):
+            # 3 列：4 列时 7 字事件名（如「买到喜欢的东西」）会溢出被裁，
+            # CTkButton 不支持换行，只能靠加宽列宽来容纳长中文。
+            event_cols = 3
+            for c in range(event_cols):
                 cf.grid_columnconfigure(c, weight=1, uniform="e")
             for i, ename in enumerate(events_in):
-                icon = _get_event_icon(ename, 18)
+                icon = _get_event_icon(ename, 16)
                 var = ctk.BooleanVar(value=False)
                 self._event_vars[ename] = var
                 chip = ui.Chip(cf, t, ename, icon=icon, multi=True,
-                               height=34, font_size=10,
+                               height=34, font_size=11,
                                command=lambda n=ename: self._toggle_event(n))
-                chip.grid(row=i // 4, column=i % 4, padx=4, pady=3, sticky="ew")
+                chip.grid(row=i // event_cols, column=i % event_cols,
+                          padx=4, pady=3, sticky="ew")
                 self._event_chips[ename] = chip
 
         # 心情强度滑块
@@ -410,8 +463,7 @@ class HomePage(ctk.CTkFrame):
         )
         if not path:
             return
-        photos_dir = _PROJECT_ROOT / "data" / "photos"
-        photos_dir.mkdir(parents=True, exist_ok=True)
+        photos_dir = paths.photos_dir()
         ext = Path(path).suffix or ".png"
         fname = f"{int(time.time())}_{Path(path).stem}{ext}"
         dest = photos_dir / fname
@@ -480,7 +532,7 @@ class HomePage(ctk.CTkFrame):
             self._label_reply.configure(text=record["dog_reply"])
         if record.get("photo_path"):
             self._photo_path = record["photo_path"]
-            p = _PROJECT_ROOT / "data" / "photos" / self._photo_path
+            p = paths.photos_dir() / self._photo_path
             if p.exists():
                 self._show_photo_thumb(p)
 

@@ -6,6 +6,8 @@
 
 from pathlib import Path
 
+from . import paths
+
 try:
     import pygame
     _HAS_PYGAME = True
@@ -15,10 +17,14 @@ except Exception:
 
 _AUDIO_EXTS = (".mp3", ".ogg", ".wav")
 
+# 文件名 stem → 顶栏显示名（去掉歌手前缀 / 版本后缀，更干净）
+_DISPLAY_NAMES = {
+    "成磊 - 夜幕星空_H": "夜幕星空",
+}
+
 
 def _bgm_dir() -> Path:
-    # src/moodpaws/bgm.py → 项目根/assets/bgm
-    return Path(__file__).resolve().parent.parent.parent / "assets" / "bgm"
+    return paths.resource("assets", "bgm")
 
 
 class BGMManager:
@@ -65,7 +71,8 @@ class BGMManager:
     def current_name(self) -> str:
         if not self._tracks:
             return "暂无音乐"
-        return self._tracks[self._idx % len(self._tracks)].stem
+        stem = self._tracks[self._idx % len(self._tracks)].stem
+        return _DISPLAY_NAMES.get(stem, stem)
 
     def is_enabled(self) -> bool:
         return self._enabled

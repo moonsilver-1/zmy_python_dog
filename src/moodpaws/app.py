@@ -42,6 +42,11 @@ class MoodPawsApp(ctk.CTk):
     WINDOW_HEIGHT = 720
     SIDEBAR_WIDTH = 180
     UI_ZOOM = 1.5
+    # 有效缩放上限：UI_ZOOM 会与系统 DPI 叠加（如 1.5×2.0=3.0），过高会让
+    # 整个界面按 2~3 倍渲染而卡顿；过低又会让字太小、读不清。
+    # _apply_scaling_cap 会把有效缩放压到这个值（2.2 ≈ 清晰与流畅的平衡点，
+    # 相比原始 3.0 仍省约 46% 渲染量）。
+    SCALING_CAP = 2.2
     GAME_TICK_MS = 500
 
     def __init__(self):
@@ -54,6 +59,8 @@ class MoodPawsApp(ctk.CTk):
         self.geometry(f"{self.WINDOW_WIDTH}x{self.WINDOW_HEIGHT}")
         self.minsize(820, 560)
 
+        self.update_idletasks()
+        self._apply_scaling_cap()
         self.update_idletasks()
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         ww = self.winfo_width() or self.WINDOW_WIDTH
@@ -81,6 +88,26 @@ class MoodPawsApp(ctk.CTk):
         # 启动画面
         self._splash = SplashView(self, on_done=self._after_splash)
         self._splash.pack(fill="both", expand=True)
+
+    def _apply_scaling_cap(self):
+        """限制有效缩放上限，避免 UI_ZOOM 与系统 DPI 叠加后渲染过重而卡顿。
+
+        CustomTkinter 的有效缩放 = 设定值 × 系统 DPI 分量。高 DPI 屏上
+        1.5×2.0=3.0 会让每个控件都按近 3 倍渲染，列表滚动/切页明显卡顿。
+        直接读 get_widget_scaling 拿到「真实有效缩放」（比 winfo_fpixels 探测
+        DPI 更可靠，某些环境下二者对不上），据此反推并压到 SCALING_CAP。
+        """
+        try:
+            effective = ctk.ScalingTracker.get_widget_scaling(self)
+        except Exception:
+            return
+        if effective <= 0 or effective <= self.SCALING_CAP:
+            return
+        # DPI 分量 = 有效缩放 / 设定值；据此反推要设定的缩放，使有效 = CAP
+        dpi_component = effective / self.UI_ZOOM
+        s = self.SCALING_CAP / dpi_component
+        ctk.set_widget_scaling(s)
+        ctk.set_window_scaling(s)
 
     # ── 时段 / 画风 ─────────────────────────────────────
     def _effective_period(self) -> str:

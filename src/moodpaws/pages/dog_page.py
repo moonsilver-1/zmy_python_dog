@@ -16,9 +16,10 @@ from ..database import get_dog_status, get_setting
 from ..dog_engine import DOG_ACTIONS, DOG_ACTION_EMOJI
 from .. import pet_engine
 from .. import achievements
+from .. import paths
 
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+_PROJECT_ROOT = paths.bundle_root()
 
 _STATE_IMAGE_MAP = {
     "happy": "dog_happy",
@@ -42,11 +43,20 @@ _STATE_DESC = {
 }
 
 
+_dog_img_cache: dict = {}
+
+
 def _load_dog_image_by_name(img_name, size=(190, 190)):
+    """加载狗狗立绘（按 (名字, 尺寸) 缓存，自适应缩放时避免反复读盘）。"""
+    key = (img_name, size)
+    if key in _dog_img_cache:
+        return _dog_img_cache[key]
     p = _PROJECT_ROOT / "assets" / "dogs" / f"{img_name}.png"
     if p.exists():
         try:
-            return ctk.CTkImage(light_image=Image.open(p), dark_image=Image.open(p), size=size)
+            img = ctk.CTkImage(light_image=Image.open(p), dark_image=Image.open(p), size=size)
+            _dog_img_cache[key] = img
+            return img
         except Exception:
             pass
     return None
@@ -86,9 +96,11 @@ class DogPage(ctk.CTkFrame):
         left = ui.card(body, t)
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
 
+        # 顶部弹性留白：把狗狗立绘推到垂直居中
+        ctk.CTkFrame(left, fg_color="transparent").pack(expand=True, fill="both")
         self._halo = ctk.CTkFrame(left, fg_color=t.accent_light, corner_radius=120,
                                   width=200, height=200)
-        self._halo.pack(pady=(22, 4))
+        self._halo.pack(pady=(6, 4))
         self._halo.pack_propagate(False)
 
         self._dog_label = ctk.CTkLabel(self._halo, text="🐶", font=ctk.CTkFont(size=90),
@@ -96,6 +108,9 @@ class DogPage(ctk.CTkFrame):
         self._dog_label.place(relx=0.5, rely=0.5, anchor="center")
         self._breathe = anim.Breathe(self._dog_label, base_rely=0.5, amp=0.025)
         self._breathe.start()
+        self._left_card = left
+        self._dog_img_name = _STATE_IMAGE_MAP.get(state, "dog_calm")
+        left.bind("<Configure>", self._resize_dog)
 
         self._label_name = ctk.CTkLabel(left, text=dog_name, font=ui.F(t, 20, "bold"),
                                         text_color=t.text_primary)
@@ -109,6 +124,8 @@ class DogPage(ctk.CTkFrame):
             font=ui.F(t, 12, "bold"), text_color=t.accent_dark,
         )
         self._label_relation.pack(pady=(0, 6))
+        # 底部弹性留白（与顶部对称）：狗狗居中、五项数值贴底
+        ctk.CTkFrame(left, fg_color="transparent").pack(expand=True, fill="both")
 
         # 五项数值进度条
         stats_box = ctk.CTkFrame(left, fg_color="transparent")
@@ -190,12 +207,11 @@ class DogPage(ctk.CTkFrame):
 
         self._label_reply.configure(text=msg)
 
-        # 切换互动立绘
+        # 切换互动立绘（按当前卡片大小自适应加载）
         img_name = _ACTION_IMAGE_MAP.get(action_name)
         if img_name:
-            img = _load_dog_image_by_name(img_name, (190, 190))
-            if img:
-                self._dog_label.configure(image=img, text="")
+            self._dog_img_name = img_name
+            self._resize_dog()
 
         # 弹跳 + 飘字 + 粒子
         try:
@@ -234,6 +250,38 @@ class DogPage(ctk.CTkFrame):
             sentence = t[:30] + ("…" if len(t) > 30 else "")
         return f"小狗梦里好像在念叨：{sentence}"
 
+    def _resize_dog(self, _event=None):
+        """让狗狗立绘随左卡大小自适应，配合留白居中显示。"""
+        card = getattr(self, "_left_card", None)
+        if card is None or not hasattr(self, "_dog_img_name"):
+            return
+        try:
+            w = card.winfo_width()
+            h = card.winfo_height()
+        except Exception:
+            return
+        if w < 2 or h < 2:
+            return
+        try:
+            wlog = card._reverse_widget_scaling(w)
+            hlog = card._reverse_widget_scaling(h)
+        except Exception:
+            wlog, hlog = w, h
+        # 立绘约占卡片高度 4 成，同时给名字/状态/五项数值留出空间
+        size = max(150, min(int(min(wlog - 60, hlog * 0.42)), 240))
+        size = max(150, round(size / 8) * 8)
+        name = self._dog_img_name
+        if getattr(self, "_dog_last", None) == (name, size):
+            return
+        self._dog_last = (name, size)
+        img = _load_dog_image_by_name(name, (size, size))
+        if img is not None:
+            try:
+                self._halo.configure(width=size + 20, height=size + 20)
+                self._dog_label.configure(image=img, text="")
+            except Exception:
+                pass
+
     # ── 刷新 ───────────────────────────────────────────
     def refresh_status(self):
         dog = get_dog_status()
@@ -244,9 +292,8 @@ class DogPage(ctk.CTkFrame):
         if hasattr(self, "_label_relation"):
             rel_name, rel_emoji = pet_engine.relationship_level(dog.get("intimacy", 50))
             self._label_relation.configure(text=f"{rel_emoji} 你们是：{rel_name}")
-        img = _load_dog_image_by_name(_STATE_IMAGE_MAP.get(state, "dog_calm"), (190, 190))
-        if img:
-            self._dog_label.configure(image=img, text="")
+        self._dog_img_name = _STATE_IMAGE_MAP.get(state, "dog_calm")
+        self._resize_dog()
         self._apply_stats(dog)
 
     def _apply_stats(self, stats: dict):

@@ -9,6 +9,8 @@ from typing import List
 from pathlib import Path
 import random
 
+from . import paths
+
 
 @dataclass
 class EventDef:
@@ -31,8 +33,7 @@ class EventDef:
     @property
     def icon_path(self) -> Path:
         """返回 assets/icons/events/ 下对应的事件图标路径。"""
-        _root = Path(__file__).resolve().parent.parent.parent
-        icons_dir = _root / "assets" / "icons" / "events"
+        icons_dir = paths.resource("assets", "icons", "events")
         for p in sorted(icons_dir.glob("*.png")):
             if p.stem.endswith(f"_{self.name}"):
                 return p

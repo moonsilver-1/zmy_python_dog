@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from typing import List
 from pathlib import Path
 
+from . import paths
+
 
 @dataclass
 class MoodDef:
@@ -29,8 +31,7 @@ class MoodDef:
     @property
     def icon_path(self) -> Path:
         """返回 assets/icons/moods/ 下对应的心情图标路径。"""
-        _root = Path(__file__).resolve().parent.parent.parent
-        icons_dir = _root / "assets" / "icons" / "moods"
+        icons_dir = paths.resource("assets", "icons", "moods")
         for p in sorted(icons_dir.glob("*.png")):
             # 文件名格式：01_开心.png
             if p.stem.endswith(f"_{self.name}"):

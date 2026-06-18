@@ -91,6 +91,13 @@ class Chip(ctk.CTkButton):
         self._theme = theme
         self._selected = False
         self._multi = multi
+        # 自适应缩字：CTkButton 不换行，长中文（如「买到喜欢的东西」）超出
+        # chip 宽度时自动把字号缩到刚好容纳为止，避免两端被裁。
+        self._full_text = text
+        self._base_font_size = font_size
+        self._cur_font_size = font_size
+        self._icon_pad = (icon._size[0] + 10) if getattr(icon, "_size", None) else 0
+        self._fit_pending = False
         defaults = dict(
             text=text,
             image=icon,
@@ -106,6 +113,40 @@ class Chip(ctk.CTkButton):
         )
         defaults.update(kw)
         super().__init__(master, command=command, **defaults)
+        self.bind("<Configure>", self._fit_text, add="+")
+        self.bind("<Map>", self._fit_text, add="+")
+        self.after(60, self._fit_text)
+
+    def _fit_text(self, _event=None) -> None:
+        """按当前宽度把字号缩到刚好容纳，保证文字完整不被裁。
+
+        CTkButton 的文字按「字号×有效缩放」渲染、却按缩放后的 canvas 宽裁切，
+        等价于「逻辑文字宽 > 逻辑 chip 宽」即裁切。measure() 返回逻辑宽度，
+        winfo_width() 返回缩放后宽度，故用 _reverse_widget_scaling 还原成逻辑再比较。
+        """
+        if self._fit_pending:
+            return
+        try:
+            width_logical = self._reverse_widget_scaling(self.winfo_width())
+        except Exception:
+            return
+        if width_logical <= 1:
+            return
+        avail = width_logical - 14 - self._icon_pad
+        self._fit_pending = True
+        try:
+            size = self._base_font_size
+            fnt = ctk.CTkFont(family=self._theme.font_family, size=size)
+            while size > 8 and fnt.measure(self._full_text) > avail:
+                size -= 1
+                fnt.configure(size=size)
+            if size != self._cur_font_size:
+                self._cur_font_size = size
+                self.configure(font=F(self._theme, size))
+        except Exception:
+            pass
+        finally:
+            self._fit_pending = False
 
     def set_selected(self, selected: bool) -> None:
         """切换选中视觉态（实心 accent + 反色字）。"""

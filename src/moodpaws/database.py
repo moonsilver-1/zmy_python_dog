@@ -14,23 +14,21 @@ from typing import Optional, Any
 
 # ── 路径工具 ────────────────────────────────────────────────
 
-def _project_root() -> Path:
-    """项目根目录（包含 data/ 和 assets/ 的目录）。"""
-    # src/moodpaws/database.py → ../../..
-    return Path(__file__).resolve().parent.parent.parent
+from . import paths
 
 
 def _db_path() -> Path:
-    p = _project_root() / "data" / "moodpaws.db"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
+    return paths.db_path()
 
 
 def _ensure_data_dir():
-    """确保 data 和 assets 目录存在。"""
-    root = _project_root()
-    for d in ["data", "assets/dogs", "assets/icons", "assets/backgrounds"]:
-        (root / d).mkdir(parents=True, exist_ok=True)
+    """确保可写数据目录存在。打包后资源只读、已在 bundle 里，只建数据目录。"""
+    paths.data_root()  # 可写数据根（开发=data/，打包=%APPDATA%/MoodPaws/）
+    if not paths.is_frozen():
+        # 开发时还要确保资源目录存在；打包后它们在只读 bundle 里
+        root = paths.bundle_root()
+        for d in ("assets/dogs", "assets/icons", "assets/backgrounds"):
+            (root / d).mkdir(parents=True, exist_ok=True)
 
 
 # ── 连接管理 ────────────────────────────────────────────────

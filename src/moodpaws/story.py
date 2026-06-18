@@ -13,9 +13,10 @@ from typing import Optional, Callable
 from .theme import THEME_MORNING as _T
 from . import ui
 from . import anim
+from . import paths
 
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_PROJECT_ROOT = paths.bundle_root()
 
 
 def _load_dog(img_name: str, size=(200, 200)) -> Optional[ctk.CTkImage]:

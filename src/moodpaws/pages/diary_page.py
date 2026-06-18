@@ -11,7 +11,7 @@ from ..mood_library import MOOD_NAMES
 from ..database import get_all_diaries, delete_diary, get_diary_by_id
 
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+from .. import paths
 
 
 class DiaryPage(ctk.CTkFrame):
@@ -306,7 +306,7 @@ class DiaryPage(ctk.CTkFrame):
         # 照片
         photo_name = record.get("photo_path")
         if photo_name:
-            p = _PROJECT_ROOT / "data" / "photos" / photo_name
+            p = paths.photos_dir() / photo_name
             if p.exists():
                 try:
                     pil = Image.open(p)
